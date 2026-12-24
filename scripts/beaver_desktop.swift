@@ -12,6 +12,19 @@ final class BeaverPanel: NSPanel {
 final class BeaverView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { false }
+
+    // A right-click offers to hide the beaver, in place of the browser's own menu. The answer field keeps that one, for Paste.
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        if menu.items.contains(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierPaste" }) { return }
+        menu.removeAllItems()
+        for hours in [1, 3] {
+            let item = menu.addItem(withTitle: "Hide for \(hours) hour\(hours == 1 ? "" : "s")",
+                                    action: #selector(Desktop.hide(_:)), keyEquivalent: "")
+            item.tag = hours
+            item.target = NSApp.delegate
+        }
+    }
 }
 
 func desktopSettings() -> (origin: URL, secret: String)? {
@@ -82,6 +95,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     var page: URL?
     var view: BeaverView!
     var retry = 0.25
+    var hidden = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if follow {
@@ -111,8 +125,23 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         if parent <= 1 || getppid() != parent { NSApp.terminate(nil) }
     }
 
+    // Hidden, the beaver also leaves the service: while one is connected, a permission request waits for its card.
+    @objc func hide(_ item: NSMenuItem) {
+        hidden = true
+        panel.editing = false
+        panel.orderOut(nil)
+        page = URL(string: "about:blank")
+        view.load(URLRequest(url: page!))
+        // Wall time, so that hours the Mac sleeps count.
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + Double(item.tag) * 3600) {
+            self.hidden = false
+            self.load()
+        }
+    }
+
     // run.sh starts us before the service. On first launch even the settings file may not exist yet.
     func load() {
+        guard !hidden else { return }
         guard let (origin, secret) = desktopSettings() else {
             if follow { retryLoad() }
             else {
@@ -122,7 +151,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             return
         }
         Task {
-            guard await provesSecret(origin, secret: secret),
+            guard await provesSecret(origin, secret: secret), !hidden,
                   let token = secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
                   let url = URL(string: "/desktop?token=\(token)", relativeTo: origin)?.absoluteURL else {
                 retryLoad()
@@ -165,7 +194,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
+        guard !hidden, message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
         if body["reconnect"] as? Bool == true {
             retryLoad()
         } else if let editing = body["editing"] as? Bool {

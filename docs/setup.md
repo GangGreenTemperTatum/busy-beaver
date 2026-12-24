@@ -9,6 +9,8 @@ in place of `./run.sh`.
 If the service is already running, use `./run.sh window`. Install the hooks in step 3. With them, a question
 is answered from the card without pasting or Accessibility access (not with `--no-answers`).
 Click the pill to see chats and choose Talk, Chime (default) or Silent for this window.
+Right-click the beaver to hide it for 1 or 3 hours. Until it returns it shows no cards and makes no sound.
+To bring it back sooner, restart it with the command you started it with.
 
 Click a card or row to open the Claude Code extension tab in Cursor or VS Code, the Codex app thread or the
 Devin page. For Claude Code or Codex CLI in Terminal or iTerm2, macOS asks for permission the first time
